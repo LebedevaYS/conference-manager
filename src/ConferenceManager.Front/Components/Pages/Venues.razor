@@ -1,0 +1,173 @@
+@page "/venues"
+@using ConferenceManager.Front.Models
+@using ConferenceManager.Front.Services
+@inject ConferenceApiClient Api
+
+<PageTitle>Площадки</PageTitle>
+
+<h1>Площадки проведения</h1>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger alert-dismissible">
+        @error
+        <button type="button" class="btn-close" @onclick="() => error = null"></button>
+    </div>
+}
+
+@if (message is not null)
+{
+    <div class="alert alert-success alert-dismissible">
+        @message
+        <button type="button" class="btn-close" @onclick="() => message = null"></button>
+    </div>
+}
+
+<button class="btn btn-success mb-3" @onclick="StartCreate">Добавить площадку</button>
+
+@if (showForm)
+{
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header">@(editingId is null ? "Новая площадка" : "Изменение площадки")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Наименование</label>
+                    <input class="form-control" @bind="form.Name" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Город</label>
+                    <input class="form-control" @bind="form.City" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Адрес</label>
+                    <input class="form-control" @bind="form.Address" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Вместимость</label>
+                    <input type="number" class="form-control" @bind="form.Capacity" />
+                </div>
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="SaveAsync">Сохранить</button>
+                <button class="btn btn-secondary ms-2" @onclick="() => showForm = false">Отмена</button>
+            </div>
+        </div>
+    </div>
+}
+
+<table class="table table-hover align-middle">
+    <thead>
+    <tr>
+        <th>Наименование</th>
+        <th>Город</th>
+        <th>Адрес</th>
+        <th>Вместимость</th>
+        <th>Конференций</th>
+        <th style="width: 180px"></th>
+    </tr>
+    </thead>
+    <tbody>
+    @foreach (var venue in venues)
+    {
+        <tr>
+            <td>@venue.Name</td>
+            <td>@venue.City</td>
+            <td>@venue.Address</td>
+            <td>@venue.Capacity</td>
+            <td>@venue.ConferenceCount</td>
+            <td class="text-end">
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => StartEdit(venue)">Изменить</button>
+                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(venue.Id)">Удалить</button>
+            </td>
+        </tr>
+    }
+    @if (venues.Count == 0)
+    {
+        <tr><td colspan="6" class="text-muted">Площадки не зарегистрированы.</td></tr>
+    }
+    </tbody>
+</table>
+
+@code {
+    private List<VenueDto> venues = new();
+    private VenueForm form = new();
+    private Guid? editingId;
+    private bool showForm;
+    private string? error;
+    private string? message;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            venues = await Api.GetVenuesAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void StartCreate()
+    {
+        editingId = null;
+        form = new VenueForm();
+        showForm = true;
+    }
+
+    private void StartEdit(VenueDto venue)
+    {
+        editingId = venue.Id;
+        form = new VenueForm
+        {
+            Name = venue.Name,
+            City = venue.City,
+            Address = venue.Address,
+            Capacity = venue.Capacity
+        };
+        showForm = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        error = null;
+        try
+        {
+            if (editingId is null)
+            {
+                await Api.CreateVenueAsync(form);
+                message = "Площадка добавлена.";
+            }
+            else
+            {
+                await Api.UpdateVenueAsync(editingId.Value, form);
+                message = "Площадка изменена.";
+            }
+
+            showForm = false;
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        error = null;
+        try
+        {
+            await Api.DeleteVenueAsync(id);
+            message = "Площадка удалена.";
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

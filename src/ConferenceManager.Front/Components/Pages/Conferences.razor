@@ -1,0 +1,745 @@
+@page "/conferences"
+@using ConferenceManager.Front.Models
+@using ConferenceManager.Front.Services
+@inject ConferenceApiClient Api
+
+<PageTitle>Конференции</PageTitle>
+
+<h1>Конференции</h1>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger alert-dismissible">
+        @error
+        <button type="button" class="btn-close" @onclick="() => error = null"></button>
+    </div>
+}
+
+@if (message is not null)
+{
+    <div class="alert alert-success alert-dismissible">
+        @message
+        <button type="button" class="btn-close" @onclick="() => message = null"></button>
+    </div>
+}
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <input class="form-control" placeholder="Поиск по названию или аббревиатуре"
+               @bind="query" @bind:event="oninput" />
+    </div>
+    <div class="col-md-2">
+        <input class="form-control" placeholder="Год проведения" @bind="yearText" />
+    </div>
+    <div class="col-md-2">
+        <select class="form-select" @bind="statusFilter">
+            <option value="">Все статусы</option>
+            @foreach (var s in Labels.AllStatuses)
+            {
+                <option value="@s.Key">@s.Value</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <input class="form-control" placeholder="Город" @bind="cityFilter" />
+    </div>
+    <div class="col-md-2">
+        <button class="btn btn-primary w-100" @onclick="LoadAsync">Найти</button>
+    </div>
+</div>
+
+<button class="btn btn-success mb-3" @onclick="StartCreate">Добавить конференцию</button>
+
+@if (showConferenceForm)
+{
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header">
+            @(editingConferenceId is null ? "Новая конференция" : "Изменение конференции")
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Название</label>
+                    <input class="form-control" @bind="conferenceForm.Name" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Аббревиатура</label>
+                    <input class="form-control" @bind="conferenceForm.Abbreviation" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Площадка</label>
+                    <select class="form-select" @bind="conferenceForm.VenueId">
+                        @foreach (var venue in venues)
+                        {
+                            <option value="@venue.Id">@venue.Name (@venue.City)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Дата начала</label>
+                    <input type="date" class="form-control" @bind="conferenceForm.StartDate" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Дата окончания</label>
+                    <input type="date" class="form-control" @bind="conferenceForm.EndDate" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Сайт (необязательно)</label>
+                    <input class="form-control" @bind="conferenceForm.Website" />
+                </div>
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="SaveConferenceAsync">Сохранить</button>
+                <button class="btn btn-secondary ms-2" @onclick="() => showConferenceForm = false">Отмена</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (loading)
+{
+    <p>Загрузка…</p>
+}
+else if (conferences.Count == 0)
+{
+    <div class="alert alert-info">По заданным условиям конференции не найдены.</div>
+}
+else
+{
+    <div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead>
+        <tr>
+            <th>Аббревиатура</th>
+            <th>Название</th>
+            <th>Статус</th>
+            <th>Даты</th>
+            <th>Площадка</th>
+            <th>Комитеты / участники</th>
+            <th style="width: 300px"></th>
+        </tr>
+        </thead>
+        <tbody>
+        @foreach (var c in conferences)
+        {
+            <tr class="@(selected?.Id == c.Id ? "table-active" : "")">
+                <td><strong>@c.Abbreviation</strong></td>
+                <td>@c.Name</td>
+                <td><span class="badge @Labels.StatusBadge(c.Status)">@Labels.Status(c.Status)</span></td>
+                <td><span class="text-nowrap">@c.StartDate.ToString("dd.MM.yyyy") — @c.EndDate.ToString("dd.MM.yyyy")</span></td>
+                <td>@c.VenueName<br /><small class="text-muted">@c.City</small></td>
+                <td>@c.CommitteeCount / @c.MemberCount</td>
+                <td class="text-end text-nowrap">
+                    <button class="btn btn-sm btn-outline-primary" @onclick="() => SelectAsync(c.Id)">Карточка</button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => StartEdit(c)">Изменить</button>
+                    <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteConferenceAsync(c.Id)">Удалить</button>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    </div>
+}
+
+@if (selected is not null)
+{
+    <div class="card mt-4 shadow-sm">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>
+                Карточка конференции: <strong>@selected.Abbreviation</strong>
+                <span class="badge @Labels.StatusBadge(selected.Status) ms-2">@Labels.Status(selected.Status)</span>
+            </span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => selected = null">Закрыть</button>
+        </div>
+        <div class="card-body">
+            <h2 class="h5">@selected.Name</h2>
+            <p class="mb-1">
+                <strong>Площадка:</strong> @selected.Venue.Name, @selected.Venue.City, @selected.Venue.Address
+                (вместимость: @selected.Venue.Capacity)
+            </p>
+            <p class="mb-1">
+                <strong>Даты проведения:</strong> @selected.StartDate.ToString("dd.MM.yyyy") —
+                @selected.EndDate.ToString("dd.MM.yyyy")
+            </p>
+            <p class="mb-3">
+                <strong>Сайт:</strong> @(string.IsNullOrWhiteSpace(selected.Website) ? "не указан" : selected.Website)
+            </p>
+
+            <div class="mb-3">
+                <strong>Изменить статус:</strong>
+                @if (selected.AllowedTransitions.Count == 0)
+                {
+                    <span class="text-muted ms-2">переходы недоступны — мероприятие завершено</span>
+                }
+                else
+                {
+                    @foreach (var transition in selected.AllowedTransitions)
+                    {
+                        <button class="btn btn-sm btn-outline-primary ms-2"
+                                @onclick="() => ChangeStatusAsync(transition)">
+                            → @Labels.Status(transition)
+                        </button>
+                    }
+                }
+            </div>
+
+            <h3 class="h6 mt-4">Ключевые даты</h3>
+            <table class="table table-sm align-middle">
+                <thead>
+                <tr>
+                    <th>Этап</th>
+                    <th>Дата</th>
+                    <th>Комментарий</th>
+                    <th style="width: 170px"></th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var m in selected.Milestones)
+                {
+                    <tr>
+                        <td>@m.Title</td>
+                        <td>@m.Date.ToString("dd.MM.yyyy")</td>
+                        <td>@m.Comment</td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditMilestone(m)">Изменить</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteMilestoneAsync(m.Id)">Удалить</button>
+                        </td>
+                    </tr>
+                }
+                @if (selected.Milestones.Count == 0)
+                {
+                    <tr><td colspan="4" class="text-muted">Ключевые даты не заданы.</td></tr>
+                }
+                </tbody>
+            </table>
+
+            @if (showMilestoneForm)
+            {
+                <div class="row g-2 mb-3">
+                    <div class="col-md-4">
+                        <input class="form-control" placeholder="Название этапа" @bind="milestoneForm.Title" />
+                    </div>
+                    <div class="col-md-3">
+                        <input type="date" class="form-control" @bind="milestoneForm.Date" />
+                    </div>
+                    <div class="col-md-3">
+                        <input class="form-control" placeholder="Комментарий" @bind="milestoneForm.Comment" />
+                    </div>
+                    <div class="col-md-2">
+                        <button class="btn btn-primary w-100" @onclick="SaveMilestoneAsync">Сохранить</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-success mb-4" @onclick="StartCreateMilestone">Добавить ключевую дату</button>
+            }
+
+            <h3 class="h6 mt-4">Комитеты</h3>
+
+            @foreach (var committee in selected.Committees)
+            {
+                <div class="card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        @if (editingCommitteeId == committee.Id)
+                        {
+                            <div class="d-flex gap-2 align-items-center">
+                                <select class="form-select form-select-sm" style="width: 190px" @bind="committeeForm.Type">
+                                    @foreach (var t in Labels.AllCommitteeTypes)
+                                    {
+                                        <option value="@t.Key">@t.Value</option>
+                                    }
+                                </select>
+                                <input class="form-control form-control-sm" @bind="committeeForm.Description" />
+                                <button class="btn btn-sm btn-primary" @onclick="() => SaveCommitteeAsync(committee.Id)">ОК</button>
+                                <button class="btn btn-sm btn-secondary" @onclick="() => editingCommitteeId = null">Отмена</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <span>
+                                <strong>@Labels.CommitteeType(committee.Type) комитет</strong>
+                                <span class="text-muted ms-2">@committee.Description</span>
+                            </span>
+                            <span>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditCommittee(committee)">Изменить</button>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteCommitteeAsync(committee.Id)">Удалить</button>
+                            </span>
+                        }
+                    </div>
+                    <div class="card-body">
+                        <table class="table table-sm align-middle mb-2">
+                            <thead>
+                            <tr>
+                                <th>ФИО</th>
+                                <th>Организация</th>
+                                <th>Должность</th>
+                                <th>Учёная степень / звание</th>
+                                <th>E-mail</th>
+                                <th>Роль</th>
+                                <th style="width: 170px"></th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            @foreach (var member in committee.Members)
+                            {
+                                <tr>
+                                    <td>@member.FullName</td>
+                                    <td>@member.Organization</td>
+                                    <td>@member.Position</td>
+                                    <td>@member.Degree @member.AcademicTitle</td>
+                                    <td>@member.Email</td>
+                                    <td>@Labels.Role(member.Role)</td>
+                                    <td class="text-end">
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditMember(member)">Изменить</button>
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteMemberAsync(member.Id)">Удалить</button>
+                                    </td>
+                                </tr>
+                            }
+                            @if (committee.Members.Count == 0)
+                            {
+                                <tr><td colspan="7" class="text-muted">Состав комитета не заполнен.</td></tr>
+                            }
+                            </tbody>
+                        </table>
+
+                        @if (memberFormCommitteeId == committee.Id)
+                        {
+                            <div class="border rounded p-3 bg-light">
+                                <div class="row g-2">
+                                    <div class="col-md-4">
+                                        <input class="form-control" placeholder="ФИО" @bind="memberForm.FullName" />
+                                    </div>
+                                    <div class="col-md-3">
+                                        <input class="form-control" placeholder="Организация" @bind="memberForm.Organization" />
+                                    </div>
+                                    <div class="col-md-3">
+                                        <input class="form-control" placeholder="Должность" @bind="memberForm.Position" />
+                                    </div>
+                                    <div class="col-md-2">
+                                        <select class="form-select" @bind="memberForm.Role">
+                                            @foreach (var r in Labels.AllRoles)
+                                            {
+                                                <option value="@r.Key">@r.Value</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <input class="form-control" placeholder="Учёная степень" @bind="memberForm.Degree" />
+                                    </div>
+                                    <div class="col-md-3">
+                                        <input class="form-control" placeholder="Учёное звание" @bind="memberForm.AcademicTitle" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <input class="form-control" placeholder="E-mail" @bind="memberForm.Email" />
+                                    </div>
+                                    <div class="col-md-2">
+                                        <button class="btn btn-primary w-100" @onclick="SaveMemberAsync">Сохранить</button>
+                                    </div>
+                                </div>
+                                <button class="btn btn-sm btn-link px-0 mt-2" @onclick="CancelMemberForm">Отмена</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm btn-success" @onclick="() => StartAddMember(committee.Id)">Добавить члена комитета</button>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (showCommitteeForm)
+            {
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3">
+                        <select class="form-select" @bind="committeeForm.Type">
+                            @foreach (var t in Labels.AllCommitteeTypes)
+                            {
+                                <option value="@t.Key">@t.Value</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <input class="form-control" placeholder="Описание задач комитета" @bind="committeeForm.Description" />
+                    </div>
+                    <div class="col-md-3">
+                        <button class="btn btn-primary w-100" @onclick="CreateCommitteeAsync">Добавить комитет</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-success" @onclick="StartCreateCommittee">Добавить комитет</button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private List<ConferenceListItem> conferences = new();
+    private List<VenueDto> venues = new();
+    private ConferenceDetails? selected;
+
+    private string? query;
+    private string? yearText;
+    private string? statusFilter;
+    private string? cityFilter;
+    private string? error;
+    private string? message;
+    private bool loading = true;
+
+    private bool showConferenceForm;
+    private Guid? editingConferenceId;
+    private ConferenceForm conferenceForm = new();
+
+    private bool showCommitteeForm;
+    private Guid? editingCommitteeId;
+    private CommitteeForm committeeForm = new();
+
+    private Guid? memberFormCommitteeId;
+    private Guid? editingMemberId;
+    private MemberForm memberForm = new();
+
+    private bool showMilestoneForm;
+    private Guid? editingMilestoneId;
+    private MilestoneForm milestoneForm = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        venues = await Api.GetVenuesAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        loading = true;
+
+        try
+        {
+            int? year = int.TryParse(yearText, out var parsedYear) ? parsedYear : null;
+            conferences = await Api.SearchAsync(query, year, statusFilter, cityFilter);
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void StartCreate()
+    {
+        editingConferenceId = null;
+        conferenceForm = new ConferenceForm
+        {
+            VenueId = venues.FirstOrDefault()?.Id ?? Guid.Empty
+        };
+        showConferenceForm = true;
+    }
+
+    private void StartEdit(ConferenceListItem item)
+    {
+        editingConferenceId = item.Id;
+        conferenceForm = new ConferenceForm
+        {
+            Name = item.Name,
+            Abbreviation = item.Abbreviation,
+            StartDate = item.StartDate,
+            EndDate = item.EndDate,
+            Website = item.Website,
+            VenueId = item.VenueId
+        };
+        showConferenceForm = true;
+    }
+
+    private async Task SaveConferenceAsync()
+    {
+        error = null;
+        try
+        {
+            if (editingConferenceId is null)
+            {
+                var created = await Api.CreateConferenceAsync(conferenceForm);
+                message = $"Конференция «{created.Abbreviation}» создана.";
+            }
+            else
+            {
+                var updated = await Api.UpdateConferenceAsync(editingConferenceId.Value, conferenceForm);
+                message = $"Изменения сохранены: «{updated.Abbreviation}».";
+            }
+
+            showConferenceForm = false;
+            await LoadAsync();
+
+            if (selected is not null)
+                selected = await Api.GetConferenceAsync(selected.Id);
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task DeleteConferenceAsync(Guid id)
+    {
+        error = null;
+        try
+        {
+            await Api.DeleteConferenceAsync(id);
+            message = "Конференция удалена.";
+            if (selected?.Id == id)
+                selected = null;
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task SelectAsync(Guid id)
+    {
+        error = null;
+        try
+        {
+            selected = await Api.GetConferenceAsync(id);
+            showCommitteeForm = false;
+            CancelMemberForm();
+            showMilestoneForm = false;
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task ChangeStatusAsync(string status)
+    {
+        if (selected is null) return;
+
+        error = null;
+        try
+        {
+            selected = await Api.ChangeStatusAsync(selected.Id, status);
+            message = $"Статус изменён на «{Labels.Status(status)}».";
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    // ---------------------------------------------------------------- комитеты
+    private void StartCreateCommittee()
+    {
+        committeeForm = new CommitteeForm { ConferenceId = selected?.Id };
+        showCommitteeForm = true;
+        editingCommitteeId = null;
+    }
+
+    private void StartEditCommittee(CommitteeDto committee)
+    {
+        committeeForm = new CommitteeForm
+        {
+            Type = committee.Type,
+            Description = committee.Description,
+            ConferenceId = committee.ConferenceId
+        };
+        editingCommitteeId = committee.Id;
+        showCommitteeForm = false;
+    }
+
+    private async Task CreateCommitteeAsync()
+    {
+        error = null;
+        try
+        {
+            committeeForm.ConferenceId = selected!.Id;
+            await Api.CreateCommitteeAsync(committeeForm);
+            showCommitteeForm = false;
+            message = "Комитет добавлен.";
+            selected = await Api.GetConferenceAsync(selected.Id);
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task SaveCommitteeAsync(Guid id)
+    {
+        error = null;
+        try
+        {
+            await Api.UpdateCommitteeAsync(id, committeeForm);
+            editingCommitteeId = null;
+            message = "Комитет изменён.";
+            selected = await Api.GetConferenceAsync(selected!.Id);
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task DeleteCommitteeAsync(Guid id)
+    {
+        error = null;
+        try
+        {
+            await Api.DeleteCommitteeAsync(id);
+            message = "Комитет удалён.";
+            selected = await Api.GetConferenceAsync(selected!.Id);
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    // ---------------------------------------------------------------- состав
+    private void StartAddMember(Guid committeeId)
+    {
+        memberFormCommitteeId = committeeId;
+        editingMemberId = null;
+        memberForm = new MemberForm { CommitteeId = committeeId, Role = "Member" };
+    }
+
+    private void StartEditMember(MemberDto member)
+    {
+        memberFormCommitteeId = member.CommitteeId;
+        editingMemberId = member.Id;
+        memberForm = new MemberForm
+        {
+            FullName = member.FullName,
+            Organization = member.Organization,
+            Position = member.Position,
+            Degree = member.Degree,
+            AcademicTitle = member.AcademicTitle,
+            Email = member.Email,
+            Role = member.Role,
+            CommitteeId = member.CommitteeId
+        };
+    }
+
+    private void CancelMemberForm()
+    {
+        memberFormCommitteeId = null;
+        editingMemberId = null;
+        memberForm = new MemberForm();
+    }
+
+    private async Task SaveMemberAsync()
+    {
+        error = null;
+        try
+        {
+            if (editingMemberId is null)
+            {
+                await Api.CreateMemberAsync(memberForm);
+                message = "Член комитета добавлен.";
+            }
+            else
+            {
+                await Api.UpdateMemberAsync(editingMemberId.Value, memberForm);
+                message = "Сведения о члене комитета обновлены.";
+            }
+
+            CancelMemberForm();
+            selected = await Api.GetConferenceAsync(selected!.Id);
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task DeleteMemberAsync(Guid id)
+    {
+        error = null;
+        try
+        {
+            await Api.DeleteMemberAsync(id);
+            message = "Член комитета исключён.";
+            selected = await Api.GetConferenceAsync(selected!.Id);
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    // ---------------------------------------------------------------- ключевые даты
+    private void StartCreateMilestone()
+    {
+        editingMilestoneId = null;
+        milestoneForm = new MilestoneForm { ConferenceId = selected?.Id };
+        showMilestoneForm = true;
+    }
+
+    private void StartEditMilestone(MilestoneDto milestone)
+    {
+        editingMilestoneId = milestone.Id;
+        milestoneForm = new MilestoneForm
+        {
+            Title = milestone.Title,
+            Date = milestone.Date,
+            Comment = milestone.Comment,
+            ConferenceId = milestone.ConferenceId
+        };
+        showMilestoneForm = true;
+    }
+
+    private async Task SaveMilestoneAsync()
+    {
+        error = null;
+        try
+        {
+            milestoneForm.ConferenceId = selected!.Id;
+
+            if (editingMilestoneId is null)
+            {
+                await Api.CreateMilestoneAsync(milestoneForm);
+                message = "Ключевая дата добавлена.";
+            }
+            else
+            {
+                await Api.UpdateMilestoneAsync(editingMilestoneId.Value, milestoneForm);
+                message = "Ключевая дата изменена.";
+            }
+
+            showMilestoneForm = false;
+            editingMilestoneId = null;
+            selected = await Api.GetConferenceAsync(selected.Id);
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task DeleteMilestoneAsync(Guid id)
+    {
+        error = null;
+        try
+        {
+            await Api.DeleteMilestoneAsync(id);
+            message = "Ключевая дата удалена.";
+            selected = await Api.GetConferenceAsync(selected!.Id);
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

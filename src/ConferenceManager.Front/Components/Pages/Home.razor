@@ -1,0 +1,112 @@
+@page "/"
+@using ConferenceManager.Front.Models
+@using ConferenceManager.Front.Services
+@inject ConferenceApiClient Api
+
+<PageTitle>Обзор</PageTitle>
+
+<h1>Модуль управления конференциями</h1>
+
+<p class="text-muted">
+    Учебный проект по дисциплине: DDD-решение на C# — Domain + Infrastructure + Web API + Blazor.
+    Предметная область: учёт научных конференций, площадок проведения, комитетов, их состава и ключевых дат.
+</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card text-center shadow-sm">
+            <div class="card-body">
+                <div class="display-6">@conferences.Count</div>
+                <div class="text-muted">конференций</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center shadow-sm">
+            <div class="card-body">
+                <div class="display-6">@venues.Count</div>
+                <div class="text-muted">площадок</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center shadow-sm">
+            <div class="card-body">
+                <div class="display-6">@conferences.Sum(c => c.CommitteeCount)</div>
+                <div class="text-muted">комитетов</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center shadow-sm">
+            <div class="card-body">
+                <div class="display-6">@conferences.Sum(c => c.MemberCount)</div>
+                <div class="text-muted">членов комитетов</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<h2 class="h4">Ближайшие мероприятия</h2>
+
+@if (loading)
+{
+    <p>Загрузка…</p>
+}
+else
+{
+    <table class="table table-striped align-middle">
+        <thead>
+        <tr>
+            <th>Аббревиатура</th>
+            <th>Название</th>
+            <th>Статус</th>
+            <th>Даты</th>
+            <th>Площадка</th>
+        </tr>
+        </thead>
+        <tbody>
+        @foreach (var c in conferences.OrderByDescending(c => c.StartDate))
+        {
+            <tr>
+                <td><strong>@c.Abbreviation</strong></td>
+                <td>@c.Name</td>
+                <td><span class="badge @Labels.StatusBadge(c.Status)">@Labels.Status(c.Status)</span></td>
+                <td>@c.StartDate.ToString("dd.MM.yyyy") — @c.EndDate.ToString("dd.MM.yyyy")</td>
+                <td>@c.VenueName (@c.City)</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+
+    <a class="btn btn-primary" href="conferences">Перейти к управлению конференциями</a>
+}
+
+@code {
+    private List<ConferenceListItem> conferences = new();
+    private List<VenueDto> venues = new();
+    private string? error;
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            conferences = await Api.SearchAsync();
+            venues = await Api.GetVenuesAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}
